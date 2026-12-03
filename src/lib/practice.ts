@@ -1,4 +1,4 @@
-import { lastRating, type LineProgress } from './engine'
+import { weakLines, type LineProgress } from './engine'
 import type { Line, Script } from './types'
 
 export interface PracticeItem {
@@ -44,14 +44,10 @@ export function buildItems(script: Script, characterIds: string[], from: number,
   return items
 }
 
-/** Lines last marked shaky or missed, most overdue first. */
+/** Lines last marked shaky or missed, most urgent first. */
 export function weakItems(items: PracticeItem[], progress: Record<string, LineProgress>): PracticeItem[] {
-  return items
-    .filter((it) => {
-      const r = lastRating(progress[it.line.id])
-      return r === 'shaky' || r === 'missed'
-    })
-    .sort((a, b) => (progress[a.line.id]?.due ?? 0) - (progress[b.line.id]?.due ?? 0))
+  const byId = new Map(items.map((it) => [it.line.id, it]))
+  return weakLines(items.map((it) => it.line.id), progress, Date.now()).map((id) => byId.get(id)!)
 }
 
 export function wordCount(text: string): number {

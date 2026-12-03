@@ -1,10 +1,11 @@
+import { SaveNotesButton } from '../components/SaveNotes'
 import { useState } from 'react'
 import { Bar, Button, Card, TopBar } from '../components/ui'
 import { go } from '../router'
 import { useStore, type Mode, type PracticeSetup } from '../store'
 import { lineCounts } from '../lib/scriptOps'
 import { buildItems, weakItems } from '../lib/practice'
-import { lastRating } from '../lib/engine'
+import { isSolid } from '../lib/engine'
 
 const EMPTY = {}
 
@@ -12,9 +13,9 @@ const MODES: { id: Mode; name: string; desc: string; ready: boolean }[] = [
   { id: 'cue', name: 'Cue', desc: 'See the cue, say your line, reveal and mark it.', ready: true },
   { id: 'letters', name: 'First letters', desc: 'Start with the first letter of each word as a hint.', ready: true },
   { id: 'weak', name: 'Weak lines', desc: 'Only the lines you marked shaky or missed.', ready: true },
-  { id: 'type', name: 'Type it', desc: 'Type your line and see a word-by-word score.', ready: false },
-  { id: 'say', name: 'Say it', desc: 'Say your line out loud and get scored.', ready: false },
-  { id: 'run', name: 'Run the scene', desc: 'Everyone else is read aloud; it pauses for you.', ready: false },
+  { id: 'type', name: 'Type it', desc: 'Type your line and see a word-by-word score.', ready: true },
+  { id: 'say', name: 'Say it', desc: 'Say your line out loud and get scored.', ready: true },
+  { id: 'run', name: 'Run the scene', desc: 'Everyone else is read aloud; it pauses for you. Timed.', ready: true },
 ]
 
 export function Setup({ id }: { id: string }) {
@@ -45,12 +46,17 @@ export function Setup({ id }: { id: string }) {
 
   const start = () => {
     saveSetup(id, { ...setup, fromScene: from, toScene: to })
-    go(`/script/${id}/drill`)
+    go(`/script/${id}/${setup.mode === 'run' ? 'run' : 'drill'}`)
   }
 
   return (
     <div className="min-h-full">
-      <TopBar back="/" title={<span className="font-serif text-base">{script.title}</span>} right={<Button onClick={() => go(`/script/${id}/review`)}>Edit script</Button>} />
+      <TopBar back="/" title={<span className="font-serif text-base">{script.title}</span>} right={
+          <>
+            <SaveNotesButton script={script} />
+            <Button onClick={() => go(`/script/${id}/review`)}>Edit script</Button>
+          </>
+        } />
       <main className="mx-auto grid max-w-6xl gap-6 px-5 py-8 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
           <section>
@@ -126,7 +132,7 @@ export function Setup({ id }: { id: string }) {
                 {script.scenes.map((s, i) => {
                   const mine = allItems.filter((it) => it.sceneIndex === i)
                   if (!mine.length) return null
-                  const solid = mine.filter((it) => lastRating(progress[it.line.id]) === 'got').length
+                  const solid = mine.filter((it) => isSolid(progress[it.line.id])).length
                   return (
                     <li key={s.id}>
                       <div className="flex justify-between gap-2 text-sm">

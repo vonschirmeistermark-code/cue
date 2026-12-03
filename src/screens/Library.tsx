@@ -11,6 +11,7 @@ export function Library() {
   const updateScript = useStore((s) => s.updateScript)
   const deleteScript = useStore((s) => s.deleteScript)
   const importScript = useStore((s) => s.importScript)
+  const storageOk = useStore((s) => s.storageOk)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
@@ -19,6 +20,9 @@ export function Library() {
       <TopBar right={<Button variant="primary" onClick={() => go('/import')}>+ New script</Button>} />
       <main className="mx-auto max-w-6xl px-5 py-10">
         <h1 className="font-serif text-3xl font-semibold tracking-tight">Your scripts</h1>
+        {!storageOk && (
+          <p className="mt-3 rounded-lg bg-raised px-3 py-2 text-sm text-muted">This preview can’t save, so scripts and progress last only until you close it.</p>
+        )}
         {scripts.length === 0 ? (
           <Card className="mt-8 p-8">
             <p className="font-serif text-xl">No scripts yet.</p>

@@ -5,6 +5,7 @@ import type { Script } from './types'
 const scriptsDb = createStore('cue-scripts', 'scripts')
 const progressDb = createStore('cue-progress', 'progress')
 const metaDb = createStore('cue-meta', 'meta')
+const filesDb = createStore('cue-files', 'files')
 
 export type ProgressMap = Record<string, LineProgress>
 
@@ -28,7 +29,11 @@ export const storage = {
   async deleteScript(id: string) {
     await del(id, scriptsDb)
     await del(id, progressDb)
+    await del(id, filesDb)
   },
+  /** The original PDF a script came from, so notes can be written back onto it. */
+  saveSourceFile: (scriptId: string, bytes: Uint8Array) => set(scriptId, bytes, filesDb),
+  loadSourceFile: (scriptId: string) => get<Uint8Array>(scriptId, filesDb),
   async loadProgress(): Promise<Record<string, ProgressMap>> {
     return Object.fromEntries(await entries<string, ProgressMap>(progressDb))
   },

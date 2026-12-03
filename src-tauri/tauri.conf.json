@@ -1,0 +1,61 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Cue",
+  "version": "0.1.0",
+  "identifier": "app.cue.lines",
+  "build": {
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../dist",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Cue",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 800,
+        "minHeight": 560,
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg"],
+    "category": "Education",
+    "shortDescription": "Learn your lines",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["pdf"],
+        "name": "PDF script",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "contentTypes": ["com.adobe.pdf"]
+      },
+      {
+        "ext": ["txt"],
+        "name": "Text script",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "contentTypes": ["public.plain-text"]
+      }
+    ],
+    "macOS": {
+      "minimumSystemVersion": "13.3",
+      "entitlements": "Entitlements.plist"
+    }
+  }
+}
