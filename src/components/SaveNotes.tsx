@@ -7,6 +7,12 @@ export function SaveNotesButton({ script }: { script: Script }) {
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null)
   const [busy, setBusy] = useState(false)
   if (script.source?.kind !== 'pdf') return null
+  if (import.meta.env.VITE_ARTIFACT === '1')
+    return (
+      <span className="text-xs text-faint" title="Saving files is blocked in this preview. It works in the Mac app.">
+        Saving to PDF works in the Mac app
+      </span>
+    )
   const noteCount = script.lines.filter((l) => l.note?.trim()).length
   return (
     <div className="flex items-center gap-2">

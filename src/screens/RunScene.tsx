@@ -76,7 +76,13 @@ export function RunScene({ id }: { id: string }) {
   useEffect(() => {
     void tts.voices().then(setVoices)
   }, [])
-  useEffect(() => localStorage.setItem('cue.run', JSON.stringify(settings)), [settings])
+  useEffect(() => {
+    try {
+      localStorage.setItem('cue.run', JSON.stringify(settings))
+    } catch {
+      /* storage blocked */
+    }
+  }, [settings])
   useEffect(() => {
     if (!playing) return
     const t = setInterval(() => tick((n) => n + 1), 500)

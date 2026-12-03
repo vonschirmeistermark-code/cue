@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { reviewLine, type LineProgress } from './lib/engine'
 import { parseScript } from './lib/parser'
+import { SAMPLES } from './lib/samples'
 import { storage, type ProgressMap, type SceneRun, type Stats } from './lib/storage'
 import type { Rating, Script } from './lib/types'
 
@@ -18,6 +19,7 @@ export type Theme = 'dark' | 'light'
 
 interface State {
   loaded: boolean
+  storageOk: boolean
   scripts: Record<string, Script>
   progress: Record<string, ProgressMap>
   stats: Stats
@@ -49,6 +51,8 @@ export function streak(stats: Stats, now = new Date()): number {
   return n
 }
 
+const quiet = (p: Promise<unknown>) => void p.catch(() => {})
+
 const ls = {
   get<T>(k: string, fallback: T): T {
     try {
@@ -58,13 +62,20 @@ const ls = {
       return fallback
     }
   },
-  set: (k: string, v: unknown) => localStorage.setItem(k, JSON.stringify(v)),
+  set: (k: string, v: unknown) => {
+    try {
+      localStorage.setItem(k, JSON.stringify(v))
+    } catch {
+      /* storage blocked */
+    }
+  },
 }
 
 const newId = () => `scr_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
 
 export const useStore = create<State>((set, get) => ({
   loaded: false,
+  storageOk: true,
   scripts: {},
   progress: {},
   stats: { daily: {} },
@@ -73,20 +84,29 @@ export const useStore = create<State>((set, get) => ({
   setups: ls.get('cue.setups', {}),
 
   async init() {
-    const [scripts, progress, stats, runs] = await Promise.all([
-      storage.loadScripts(),
-      storage.loadProgress(),
-      storage.loadStats(),
-      storage.loadRuns(),
-    ])
-    set({ loaded: true, scripts: Object.fromEntries(scripts.map((s) => [s.id, s])), progress, stats, runs })
+    try {
+      const [scripts, progress, stats, runs] = await Promise.all([
+        storage.loadScripts(),
+        storage.loadProgress(),
+        storage.loadStats(),
+        storage.loadRuns(),
+      ])
+      set({ loaded: true, scripts: Object.fromEntries(scripts.map((s) => [s.id, s])), progress, stats, runs })
+    } catch (e) {
+      // Storage blocked (e.g. a sandboxed preview): run in memory for this visit.
+      console.warn('Cue: storage unavailable, nothing will be kept after this visit.', e)
+      set({ loaded: true, storageOk: false })
+    }
+    if (import.meta.env.VITE_ARTIFACT === '1' && Object.keys(get().scripts).length === 0) {
+      for (const x of [...SAMPLES].reverse()) get().importScript(x.title, x.text, { kind: 'paste' })
+    }
   },
 
   importScript(title, text, source) {
     const now = Date.now()
     const s: Script = { id: newId(), title: title.trim() || 'Untitled script', createdAt: now, updatedAt: now, source, ...parseScript(text) }
     set({ scripts: { ...get().scripts, [s.id]: s } })
-    void storage.saveScript(s)
+    quiet(storage.saveScript(s))
     return s
   },
 
@@ -96,7 +116,7 @@ export const useStore = create<State>((set, get) => ({
     const next = fn(cur)
     if (next === cur) return
     set({ scripts: { ...get().scripts, [id]: next } })
-    void storage.saveScript(next)
+    quiet(storage.saveScript(next))
   },
 
   deleteScript(id) {
@@ -106,8 +126,8 @@ export const useStore = create<State>((set, get) => ({
     void _p
     const runs = get().runs.filter((r) => r.scriptId !== id)
     set({ scripts, progress, runs })
-    void storage.deleteScript(id)
-    void storage.saveRuns(runs)
+    quiet(storage.deleteScript(id))
+    quiet(storage.saveRuns(runs))
   },
 
   record(scriptId, lineId, rating, accuracy) {
@@ -117,8 +137,8 @@ export const useStore = create<State>((set, get) => ({
     const k = todayKey()
     const stats = { daily: { ...get().stats.daily, [k]: (get().stats.daily[k] ?? 0) + 1 } }
     set({ progress: { ...get().progress, [scriptId]: p }, stats })
-    void storage.saveProgress(scriptId, p)
-    void storage.saveStats(stats)
+    quiet(storage.saveProgress(scriptId, p))
+    quiet(storage.saveStats(stats))
   },
 
   saveSetup(scriptId, setup) {
@@ -130,7 +150,7 @@ export const useStore = create<State>((set, get) => ({
   addRun(run) {
     const runs = [...get().runs, run].slice(-500)
     set({ runs })
-    void storage.saveRuns(runs)
+    quiet(storage.saveRuns(runs))
   },
 
   toggleTheme() {
