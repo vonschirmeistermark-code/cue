@@ -6,6 +6,7 @@ import { Import } from './screens/Import'
 import { Review } from './screens/Review'
 import { Setup } from './screens/Setup'
 import { Practice } from './screens/Practice'
+import { RunScene } from './screens/RunScene'
 
 export default function App() {
   const loaded = useStore((s) => s.loaded)
@@ -28,6 +29,7 @@ export default function App() {
     if (b === 'review') return <Review id={id} />
     if (b === 'practise') return <Setup id={id} />
     if (b === 'drill') return <Practice id={id} />
+    if (b === 'run') return <RunScene id={id} />
   }
   return <Library />
 }

@@ -29,7 +29,7 @@ interface State {
   importScript(title: string, text: string, source?: Script['source']): Script
   updateScript(id: string, fn: (s: Script) => Script): void
   deleteScript(id: string): void
-  record(scriptId: string, lineId: string, rating: Rating): void
+  record(scriptId: string, lineId: string, rating: Rating, accuracy?: number): void
   saveSetup(scriptId: string, setup: PracticeSetup): void
   addRun(run: SceneRun): void
   toggleTheme(): void
@@ -110,9 +110,9 @@ export const useStore = create<State>((set, get) => ({
     void storage.saveRuns(runs)
   },
 
-  record(scriptId, lineId, rating) {
+  record(scriptId, lineId, rating, accuracy) {
     const prog = get().progress[scriptId] ?? {}
-    const next: LineProgress = reviewLine(lineId, prog[lineId], rating)
+    const next: LineProgress = reviewLine(lineId, prog[lineId], rating, Date.now(), accuracy)
     const p = { ...prog, [lineId]: next }
     const k = todayKey()
     const stats = { daily: { ...get().stats.daily, [k]: (get().stats.daily[k] ?? 0) + 1 } }
