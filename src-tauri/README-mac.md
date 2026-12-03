@@ -2,6 +2,8 @@
 
 Cue's Mac app is a Tauri v2 wrapper around the web app. You build it once on your Mac; after that it is a normal `Cue.app`.
 
+Needs macOS 13.3 (Ventura) or later: the app runs in the system web view, and the Vite build targets Safari 16.4+.
+
 ## One-time setup
 
 1. **Xcode command line tools** (compiler, git):
