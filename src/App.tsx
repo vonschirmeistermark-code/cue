@@ -1,3 +1,33 @@
+import { useEffect } from 'react'
+import { useRoute } from './router'
+import { useStore } from './store'
+import { Library } from './screens/Library'
+import { Import } from './screens/Import'
+import { Review } from './screens/Review'
+import { Setup } from './screens/Setup'
+import { Practice } from './screens/Practice'
+
 export default function App() {
-  return <div className="p-8 font-serif text-2xl">Cue</div>
+  const loaded = useStore((s) => s.loaded)
+  const init = useStore((s) => s.init)
+  const theme = useStore((s) => s.theme)
+  const route = useRoute()
+
+  useEffect(() => {
+    void init()
+  }, [init])
+  useEffect(() => {
+    document.documentElement.classList.toggle('light', theme === 'light')
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+  }, [theme])
+
+  if (!loaded) return null
+  const [a, id, b] = route
+  if (a === 'import') return <Import />
+  if (a === 'script' && id) {
+    if (b === 'review') return <Review id={id} />
+    if (b === 'practise') return <Setup id={id} />
+    if (b === 'drill') return <Practice id={id} />
+  }
+  return <Library />
 }

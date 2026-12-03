@@ -1,1 +1,88 @@
 @import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-bg: var(--c-bg);
+  --color-surface: var(--c-surface);
+  --color-raised: var(--c-raised);
+  --color-line: var(--c-line);
+  --color-ink: var(--c-ink);
+  --color-muted: var(--c-muted);
+  --color-faint: var(--c-faint);
+  --color-spot: var(--c-spot);
+  --color-spot-soft: var(--c-spot-soft);
+  --color-got: var(--c-got);
+  --color-shaky: var(--c-shaky);
+  --color-missed: var(--c-missed);
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-serif: 'Source Serif 4 Variable', 'Iowan Old Style', Georgia, serif;
+}
+
+:root {
+  /* Dark: a black-box studio with a warm spotlight. */
+  --c-bg: #111014;
+  --c-surface: #1a181d;
+  --c-raised: #242128;
+  --c-line: #2f2b34;
+  --c-ink: #ede6da;
+  --c-muted: #a39b90;
+  --c-faint: #6e675f;
+  --c-spot: #e8b960;
+  --c-spot-soft: rgb(232 185 96 / 0.1);
+  --c-got: #7bb88a;
+  --c-shaky: #e3a548;
+  --c-missed: #de6b62;
+  color-scheme: dark;
+}
+
+:root.light {
+  --c-bg: #f5f0e6;
+  --c-surface: #fffcf5;
+  --c-raised: #ede6d8;
+  --c-line: #ddd3c2;
+  --c-ink: #221d17;
+  --c-muted: #6b6257;
+  --c-faint: #9d9385;
+  --c-spot: #9b6a12;
+  --c-spot-soft: rgb(155 106 18 / 0.09);
+  --c-got: #2f7a45;
+  --c-shaky: #a86a0c;
+  --c-missed: #b23b33;
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  @apply bg-bg font-sans text-ink antialiased;
+}
+::selection {
+  background: var(--c-spot-soft);
+}
+:focus-visible {
+  outline: 2px solid var(--c-spot);
+  outline-offset: 2px;
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-reveal {
+  animation: reveal 140ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-reveal {
+    animation: none;
+  }
+}
