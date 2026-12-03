@@ -56,3 +56,7 @@ When you open a PDF script in Cue, your line notes are saved back onto that same
 npx tauri icon path/to/icon.png -o src-tauri/icons
 ```
 (then delete the `android`, `ios` and `Square*`/`StoreLogo` files it also creates; they are not needed).
+
+## Natural voices
+
+Run the scene can use free natural voices (Kokoro-82M, Apache-2.0) that run entirely on your Mac. The first time you press **Turn on natural voices**, Cue downloads about 90 MB from Hugging Face into `~/Library/Application Support/app.cue.lines/kokoro-v1`. After that they work offline. Each character gets a voice picked from their name and the stage directions; tap a character's voice to try another, or press **Use system voices** to go back.

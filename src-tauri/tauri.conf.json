@@ -22,12 +22,19 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "headers": {
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Embedder-Policy": "require-corp"
+      }
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
     "category": "Education",
     "shortDescription": "Learn your lines",
     "icon": [
@@ -39,18 +46,26 @@
     ],
     "fileAssociations": [
       {
-        "ext": ["pdf"],
+        "ext": [
+          "pdf"
+        ],
         "name": "PDF script",
         "role": "Viewer",
         "rank": "Alternate",
-        "contentTypes": ["com.adobe.pdf"]
+        "contentTypes": [
+          "com.adobe.pdf"
+        ]
       },
       {
-        "ext": ["txt"],
+        "ext": [
+          "txt"
+        ],
         "name": "Text script",
         "role": "Viewer",
         "rank": "Alternate",
-        "contentTypes": ["public.plain-text"]
+        "contentTypes": [
+          "public.plain-text"
+        ]
       }
     ],
     "macOS": {
