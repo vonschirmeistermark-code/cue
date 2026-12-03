@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useRoute } from './router'
+import { listenForOpenedFiles } from './lib/macOpen'
 import { useStore } from './store'
 import { Library } from './screens/Library'
 import { Import } from './screens/Import'
@@ -15,7 +16,11 @@ export default function App() {
   const route = useRoute()
 
   useEffect(() => {
-    void init()
+    let un: (() => void) | undefined
+    void init().then(async () => {
+      un = await listenForOpenedFiles()
+    })
+    return () => un?.()
   }, [init])
   useEffect(() => {
     document.documentElement.classList.toggle('light', theme === 'light')

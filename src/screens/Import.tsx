@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { Button, Card, TopBar } from '../components/ui'
 import { go } from '../router'
 import { useStore } from '../store'
 import { SAMPLES } from '../lib/samples'
 import { parseScript } from '../lib/parser'
+import { attachPdf, pickScriptFile, readOpened, type LoadedFile } from '../lib/files'
 
 const FORMAT_LABEL = { colon: 'NAME: line', period: 'NAME. line', ownline: 'NAME on its own line', unknown: 'not sure yet' }
 
@@ -11,22 +12,42 @@ export function Import() {
   const importScript = useStore((s) => s.importScript)
   const [title, setTitle] = useState('')
   const [text, setText] = useState('')
-  const [source, setSource] = useState<{ kind: 'paste' | 'txt'; name?: string }>({ kind: 'paste' })
+  const [file, setFile] = useState<LoadedFile | null>(null)
   const [error, setError] = useState('')
-  const fileRef = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const update = useStore((s) => s.updateScript)
 
   const preview = text.trim() ? parseScript(text) : null
   const speeches = preview?.lines.filter((l) => l.kind === 'speech').length ?? 0
 
-  async function onFile(f: File) {
+  function applyFile(f: LoadedFile | null) {
+    if (!f) return
+    setFile(f)
+    setText(f.text)
+    setTitle((t) => t || f.name.replace(/\.[^.]+$/, ''))
+    if (!f.text.trim()) setError('No text found in that file. If it’s a scanned PDF, it has no text layer to read.')
+  }
+
+  async function load(get: () => Promise<LoadedFile | null>) {
     setError('')
-    if (/\.txt$/i.test(f.name) || f.type.startsWith('text/')) {
-      setText(await f.text())
-      setTitle((t) => t || f.name.replace(/\.[^.]+$/, ''))
-      setSource({ kind: 'txt', name: f.name })
-    } else {
-      setError('Only .txt files for now. PDF import is on its way.')
+    setBusy(true)
+    try {
+      applyFile(await get())
+    } catch (e) {
+      setError(`Couldn’t read that file. ${(e as Error).message ?? ''}`)
+    } finally {
+      setBusy(false)
     }
+  }
+
+  async function create() {
+    const source = file ? { kind: file.kind, name: file.name, path: file.path } : { kind: 'paste' as const }
+    const s = importScript(title, text, source)
+    if (file?.kind === 'pdf' && file.bytes) {
+      const withNotes = await attachPdf(s, file.bytes)
+      if (withNotes !== s) update(s.id, () => withNotes)
+    }
+    go(`/script/${s.id}/review`)
   }
 
   return (
@@ -47,14 +68,14 @@ export function Import() {
           onDrop={(e) => {
             e.preventDefault()
             const f = e.dataTransfer.files[0]
-            if (f) void onFile(f)
+            if (f) void load(async () => readOpened({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))
           }}
         >
           <div className="flex items-end justify-between">
-            <label className="block text-sm text-muted" htmlFor="script">Paste the script, or drop a .txt file here</label>
-            <div className="flex gap-2">
-              <input ref={fileRef} type="file" accept=".txt,text/plain" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
-              <Button variant="quiet" onClick={() => fileRef.current?.click()}>Upload .txt</Button>
+            <label className="block text-sm text-muted" htmlFor="script">Paste the script, or drop a PDF or .txt file here</label>
+            <div className="flex items-center gap-2">
+              {file && <span className="text-xs text-faint">{file.name}</span>}
+              <Button variant="quiet" disabled={busy} onClick={() => load(pickScriptFile)}>{busy ? 'Reading…' : 'Open PDF or .txt…'}</Button>
             </div>
           </div>
           <textarea
@@ -76,7 +97,7 @@ export function Import() {
               onClick={() => {
                 setText(s.text)
                 setTitle(s.title)
-                setSource({ kind: 'paste' })
+                setFile(null)
               }}
             >
               {s.title} <span className="text-faint">({s.format})</span>
@@ -97,10 +118,7 @@ export function Import() {
           <Button
             variant="primary"
             disabled={!preview || speeches === 0}
-            onClick={() => {
-              const s = importScript(title, text, source)
-              go(`/script/${s.id}/review`)
-            }}
+            onClick={() => void create()}
           >
             Check characters and lines →
           </Button>

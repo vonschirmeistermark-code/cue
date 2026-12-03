@@ -1,3 +1,4 @@
+import { SaveNotesButton } from '../components/SaveNotes'
 import { useState } from 'react'
 import { Bar, Button, Card, TopBar } from '../components/ui'
 import { go } from '../router'
@@ -50,7 +51,12 @@ export function Setup({ id }: { id: string }) {
 
   return (
     <div className="min-h-full">
-      <TopBar back="/" title={<span className="font-serif text-base">{script.title}</span>} right={<Button onClick={() => go(`/script/${id}/review`)}>Edit script</Button>} />
+      <TopBar back="/" title={<span className="font-serif text-base">{script.title}</span>} right={
+          <>
+            <SaveNotesButton script={script} />
+            <Button onClick={() => go(`/script/${id}/review`)}>Edit script</Button>
+          </>
+        } />
       <main className="mx-auto grid max-w-6xl gap-6 px-5 py-8 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
           <section>

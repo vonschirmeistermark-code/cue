@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { SaveNotesButton } from '../components/SaveNotes'
 import { Button, Card, TopBar } from '../components/ui'
 import { go } from '../router'
 import { useStore } from '../store'
@@ -33,7 +34,12 @@ export function Review({ id }: { id: string }) {
       <TopBar
         back="/"
         title={<span className="font-serif text-base">{script.title}</span>}
-        right={<Button variant="primary" onClick={() => go(`/script/${id}/practise`)}>Practise →</Button>}
+        right={
+          <>
+            <SaveNotesButton script={script} />
+            <Button variant="primary" onClick={() => go(`/script/${id}/practise`)}>Practise →</Button>
+          </>
+        }
       />
       <div className="mx-auto grid max-w-6xl gap-6 px-5 py-6 lg:grid-cols-[300px_1fr]">
         <aside className="lg:sticky lg:top-20 lg:self-start">
