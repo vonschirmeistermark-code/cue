@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Button } from './ui'
-import { saveNotesToPdf } from '../lib/files'
 import type { Script } from '../lib/types'
 
 /** Writes the script's line notes back onto the PDF it came from. */
@@ -19,7 +18,7 @@ export function SaveNotesButton({ script }: { script: Script }) {
           setBusy(true)
           setStatus(null)
           try {
-            const r = await saveNotesToPdf(script)
+            const r = await (await import('../lib/files')).saveNotesToPdf(script)
             setStatus({ ok: true, msg: `Saved ${r.count} note${r.count === 1 ? '' : 's'} to ${r.where}` })
           } catch (e) {
             setStatus({ ok: false, msg: (e as Error).message || 'Couldn’t save to the PDF.' })

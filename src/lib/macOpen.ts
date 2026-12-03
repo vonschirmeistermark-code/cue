@@ -1,6 +1,5 @@
 // In the Mac app, PDFs opened from Finder ("Open With > Cue") arrive here.
 import { isTauri } from '@tauri-apps/api/core'
-import { attachPdf, openPath } from './files'
 import { useStore } from '../store'
 import { go } from '../router'
 
@@ -8,6 +7,7 @@ async function openOne(path: string) {
   const st = useStore.getState()
   const existing = Object.values(st.scripts).find((s) => s.source?.path === path)
   if (existing) return go(`/script/${existing.id}/practise`)
+  const { attachPdf, openPath } = await import('./files')
   const f = await openPath(path)
   const s = st.importScript(f.name.replace(/\.[^.]+$/, ''), f.text, { kind: f.kind, name: f.name, path })
   if (f.bytes) {

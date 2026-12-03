@@ -4,7 +4,10 @@ import { go } from '../router'
 import { useStore } from '../store'
 import { SAMPLES } from '../lib/samples'
 import { parseScript } from '../lib/parser'
-import { attachPdf, pickScriptFile, readOpened, type LoadedFile } from '../lib/files'
+import type { LoadedFile } from '../lib/files'
+
+// PDF support (pdf.js) loads only when a file is opened.
+const files = () => import('../lib/files')
 
 const FORMAT_LABEL = { colon: 'NAME: line', period: 'NAME. line', ownline: 'NAME on its own line', unknown: 'not sure yet' }
 
@@ -44,7 +47,7 @@ export function Import() {
     const source = file ? { kind: file.kind, name: file.name, path: file.path } : { kind: 'paste' as const }
     const s = importScript(title, text, source)
     if (file?.kind === 'pdf' && file.bytes) {
-      const withNotes = await attachPdf(s, file.bytes)
+      const withNotes = await (await files()).attachPdf(s, file.bytes)
       if (withNotes !== s) update(s.id, () => withNotes)
     }
     go(`/script/${s.id}/review`)
@@ -68,14 +71,14 @@ export function Import() {
           onDrop={(e) => {
             e.preventDefault()
             const f = e.dataTransfer.files[0]
-            if (f) void load(async () => readOpened({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))
+            if (f) void load(async () => (await files()).readOpened({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))
           }}
         >
           <div className="flex items-end justify-between">
             <label className="block text-sm text-muted" htmlFor="script">Paste the script, or drop a PDF or .txt file here</label>
             <div className="flex items-center gap-2">
               {file && <span className="text-xs text-faint">{file.name}</span>}
-              <Button variant="quiet" disabled={busy} onClick={() => load(pickScriptFile)}>{busy ? 'Reading…' : 'Open PDF or .txt…'}</Button>
+              <Button variant="quiet" disabled={busy} onClick={() => load(async () => (await files()).pickScriptFile())}>{busy ? 'Reading…' : 'Open PDF or .txt…'}</Button>
             </div>
           </div>
           <textarea
