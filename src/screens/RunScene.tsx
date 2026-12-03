@@ -7,15 +7,23 @@ import { hintAt, type HintLevel } from '../lib/engine'
 import { characterName } from '../lib/scriptOps'
 import { formatTime } from '../lib/time'
 import type { Line, Rating } from '../lib/types'
-import { createTTS, type VoiceInfo } from '@/engines/speech'
+import { createTTS, type TTS, type VoiceInfo } from '@/engines/speech'
+import { alternativesFor, castVoices, describeVoice, getVoiceEngine, neuralVoiceById, NEURAL_PREFIX, type NeuralTTS, type VoiceEngine } from '@/engines/voices'
+import { kokoroDownloaded } from '@/engines/voices/modelStore'
 
-const tts = createTTS()
+// System voices straight away; swapped for the full engine (with natural voices) once it loads.
+let tts: TTS | VoiceEngine = createTTS()
+const enginePromise = getVoiceEngine().then((e) => (tts = e))
 
 type Auto = 'off' | 'auto' | number
 interface RunSettings {
   voiceId?: string
   rate: number
   auto: Auto
+  /** Use the free natural (Kokoro) voices when available. */
+  natural?: boolean
+  /** Manual voice swaps, per script then per character. */
+  cast?: Record<string, Record<string, string>>
 }
 const loadSettings = (): RunSettings => {
   try {
@@ -35,10 +43,27 @@ const sleep = (ms: number, signal: AbortSignal) =>
   })
 
 /** Speak a line, or if speech isn't available, give reading time. Never hangs. */
-function speakLine(text: string, s: RunSettings, signal: AbortSignal): Promise<'ended' | 'cancelled'> {
+function speakLine(text: string, voiceId: string | undefined, s: RunSettings, signal: AbortSignal): Promise<'ended' | 'cancelled'> {
   const words = wordCount(text)
   if (!tts.supported) return sleep((800 + words * 330) / s.rate, signal)
-  return Promise.race([tts.speak(text, { voiceId: s.voiceId, rate: s.rate, signal }), sleep(4000 + (words * 700) / s.rate, signal)])
+  // Natural voices may need a moment to generate, so allow them longer before giving up.
+  const slack = voiceId?.startsWith(NEURAL_PREFIX) ? 15000 + words * 900 : 4000 + words * 700
+  return Promise.race([tts.speak(text, { voiceId, rate: s.rate, signal }), sleep(slack / s.rate, signal)])
+}
+
+/** Re-render when the natural voice engine changes state (downloading, ready…). */
+function useNeural(): NeuralTTS | null {
+  const [neural, setNeural] = useState<NeuralTTS | null>(() => ('neural' in tts ? tts.neural : null))
+  const [, bump] = useState(0)
+  useEffect(() => {
+    let un = () => {}
+    void enginePromise.then((e) => {
+      setNeural(e.neural)
+      if (e.neural) un = e.neural.subscribe(() => bump((n) => n + 1))
+    })
+    return () => un()
+  }, [])
+  return neural
 }
 
 export function RunScene({ id }: { id: string }) {
@@ -63,6 +88,45 @@ export function RunScene({ id }: { id: string }) {
 
   const [settings, setSettings] = useState<RunSettings>(loadSettings)
   const [voices, setVoices] = useState<VoiceInfo[]>([])
+  const neural = useNeural()
+  const natural = !!neural && neural.state === 'ready' && settings.natural !== false
+
+  // Turn natural voices back on automatically if they were downloaded before.
+  useEffect(() => {
+    if (!neural || settings.natural === false || neural.state !== 'off') return
+    void kokoroDownloaded().then((yes) => {
+      if (yes || settings.natural) void neural.load().catch(() => {})
+    })
+  }, [neural, settings.natural])
+
+  // Auto-cast a voice for every other character, plus any one-tap swaps.
+  const overrides = useMemo(() => settings.cast?.[id] ?? {}, [settings.cast, id])
+  const casting = useMemo(
+    () => (script && setup ? castVoices(script.characters, script.lines, { exclude: setup.characterIds, overrides }) : { voices: {}, traits: {} }),
+    [script, setup, overrides],
+  )
+  const castIds = useMemo(() => {
+    const speaking = new Set(lines.filter((l) => l.kind === 'speech').map((l) => l.characterId))
+    return (script?.characters ?? []).filter((c) => speaking.has(c.id) && casting.voices[c.id]).map((c) => c.id)
+  }, [lines, script, casting])
+  const voiceFor = useCallback(
+    (characterId?: string) => (natural && characterId && casting.voices[characterId] ? NEURAL_PREFIX + casting.voices[characterId] : settings.voiceId),
+    [natural, casting, settings.voiceId],
+  )
+  const swapVoice = (characterId: string) => {
+    const alts = alternativesFor(casting.traits[characterId] ?? { reasons: [] })
+    const i = alts.findIndex((v) => v.id === casting.voices[characterId])
+    const nextVoice = alts[(i + 1) % alts.length].id
+    setSettings({ ...settings, cast: { ...settings.cast, [id]: { ...overrides, [characterId]: nextVoice } } })
+    const sample = lines.find((l) => l.kind === 'speech' && l.characterId === characterId)?.text ?? 'Hello.'
+    tts.cancel()
+    void tts.speak(sample.split(/\s+/).slice(0, 12).join(' '), { voiceId: NEURAL_PREFIX + nextVoice, rate: settings.rate })
+  }
+  const resetCast = () => {
+    const rest = { ...settings.cast }
+    delete rest[id]
+    setSettings({ ...settings, cast: rest })
+  }
   const [pos, setPos] = useState(-1)
   const [playing, setPlaying] = useState(false)
   const [revealed, setRevealed] = useState<Record<string, Rating | 'said'>>({})
@@ -74,8 +138,8 @@ export function RunScene({ id }: { id: string }) {
   const currentRef = useRef<HTMLLIElement>(null)
 
   useEffect(() => {
-    void tts.voices().then(setVoices)
-  }, [])
+    void enginePromise.then(() => tts.voices()).then(setVoices)
+  }, [natural])
   useEffect(() => {
     try {
       localStorage.setItem('cue.run', JSON.stringify(settings))
@@ -154,7 +218,16 @@ export function RunScene({ id }: { id: string }) {
         })
       }
     } else {
-      void speakLine(line.text, settings, ac.signal).then((r) => r === 'ended' && !ac.signal.aborted && next())
+      void speakLine(line.text, voiceFor(line.characterId), settings, ac.signal).then((r) => r === 'ended' && !ac.signal.aborted && next())
+    }
+    // Get the next couple of lines ready so natural voices start without a pause.
+    if ('prefetch' in tts) {
+      const engine = tts
+      lines
+        .slice(pos + 1)
+        .filter((l) => l.kind === 'speech' && !mine.has(l.characterId ?? ''))
+        .slice(0, 2)
+        .forEach((l) => engine.prefetch(l.text, { voiceId: voiceFor(l.characterId), rate: settings.rate }))
     }
     return () => ac.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -216,7 +289,7 @@ export function RunScene({ id }: { id: string }) {
           <span className="font-mono text-lg tabular-nums" title="Run time">⏱ {formatTime(elapsed)}</span>
           {best !== null && <span className="text-xs text-muted">Best {formatTime(best)}</span>}
           <span className="flex-1" />
-          <label className="flex items-center gap-1.5 text-xs text-muted">
+          {!natural && (<label className="flex items-center gap-1.5 text-xs text-muted">
             Voice
             <select
               value={settings.voiceId ?? ''}
@@ -231,7 +304,7 @@ export function RunScene({ id }: { id: string }) {
                 </option>
               ))}
             </select>
-          </label>
+          </label>)}
           <label className="flex items-center gap-1.5 text-xs text-muted">
             Speed
             <input
@@ -268,6 +341,62 @@ export function RunScene({ id }: { id: string }) {
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-5 pb-40 pt-6">
         {!tts.supported && <p className="mb-4 rounded-lg bg-raised p-3 text-sm text-muted">Text-to-speech isn’t available here, so other lines are shown for a moment each instead of read aloud.</p>}
+        {neural && neural.state !== 'ready' && settings.natural !== false && (
+          <div className="mb-4 rounded-xl border border-line bg-surface p-4 text-sm">
+            {neural.state === 'loading' ? (
+              <>
+                <p className="text-muted">Getting natural voices ready… {Math.round(neural.progress * 100)}%</p>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-raised">
+                  <div className="h-full bg-spot transition-[width] duration-300" style={{ width: `${Math.round(neural.progress * 100)}%` }} />
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="flex-1 text-muted">
+                  {neural.state === 'error' ? `Couldn’t load natural voices (${neural.error}). Using system voices.` : 'Natural voices sound far more human, with a different voice for each character. Free, and a one-time 90 MB download.'}
+                </p>
+                <Button variant="primary" onClick={() => {
+                  setSettings({ ...settings, natural: true })
+                  void neural.load().catch(() => {})
+                }}>
+                  {neural.state === 'error' ? 'Try again' : 'Turn on natural voices'}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+        {natural && castIds.length > 0 && (
+          <div className="mb-4 rounded-xl border border-line bg-surface p-4">
+            <div className="mb-2 flex items-center gap-3 text-xs text-muted">
+              <span className="flex-1">Voices picked for each character. Tap one to try another.</span>
+              {Object.keys(overrides).length > 0 && (
+                <button className="hover:text-ink" onClick={resetCast}>↺ Auto</button>
+              )}
+              <button className="hover:text-ink" onClick={() => setSettings({ ...settings, natural: false })}>Use system voices</button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {castIds.map((cid) => {
+                const v = neuralVoiceById(casting.voices[cid])
+                return (
+                  <button
+                    key={cid}
+                    onClick={() => swapVoice(cid)}
+                    title={v ? describeVoice(v) : ''}
+                    className="rounded-full border border-line bg-bg/40 px-3 py-1.5 text-left text-xs hover:bg-raised"
+                  >
+                    <span className="font-semibold uppercase tracking-wider">{characterName(script, cid)}</span>
+                    <span className="ml-2 text-muted">{v?.name} {v?.gender === 'female' ? '♀' : '♂'}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+        {neural && settings.natural === false && (
+          <p className="mb-4 text-xs text-muted">
+            <button className="underline hover:text-ink" onClick={() => setSettings({ ...settings, natural: true })}>Use natural voices</button>
+          </p>
+        )}
         {pos < 0 ? (
           <div className="py-20 text-center">
             <p className="font-serif text-2xl">Ready when you are.</p>
