@@ -98,7 +98,19 @@ export const useStore = create<State>((set, get) => ({
       set({ loaded: true, storageOk: false })
     }
     if (import.meta.env.VITE_ARTIFACT === '1' && Object.keys(get().scripts).length === 0) {
-      for (const x of [...SAMPLES].reverse()) get().importScript(x.title, x.text, { kind: 'paste' })
+      // A preview can ship its own scripts in seed.json: [{ title, text, character? }].
+      let seed: { title: string; text: string; character?: string }[] = []
+      try {
+        const r = await fetch('./seed.json')
+        if (r.ok) seed = await r.json()
+      } catch {
+        /* no seed */
+      }
+      for (const x of seed.length ? [...seed].reverse() : [...SAMPLES].reverse()) {
+        const s = get().importScript(x.title, x.text, { kind: 'paste' })
+        const who = 'character' in x ? s.characters.find((c) => c.name === x.character) : undefined
+        if (who) get().saveSetup(s.id, { characterIds: [who.id], fromScene: 0, toScene: s.scenes.length - 1, showDirections: true, mode: 'cue' })
+      }
     }
   },
 

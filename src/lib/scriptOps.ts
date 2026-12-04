@@ -18,6 +18,20 @@ export function characterName(s: Script, id?: string): string {
   return s.characters.find((c) => c.id === id)?.name ?? '?'
 }
 
+function editDistance(a: string, b: string): number {
+  const d = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0]
+    d[0] = i
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = d[j]
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1))
+      prev = tmp
+    }
+  }
+  return d[b.length]
+}
+
 /** Pairs of characters that are probably the same person: same name ignoring case, or an abbreviation. */
 export function suggestMerges(s: Script): [Character, Character][] {
   const norm = (n: string) => n.toUpperCase().replace(/[^A-Z0-9À-Þ ]/g, '').trim()
@@ -31,7 +45,9 @@ export function suggestMerges(s: Script): [Character, Character][] {
       if (!a || !b) continue
       const short = a.length < b.length ? a : b
       const long = a.length < b.length ? b : a
-      if (a === b || (short.length >= 3 && long.startsWith(short) && !long.slice(short.length).startsWith(' ')))
+      const typo = short.length >= 4 && long.length - short.length <= 1 && editDistance(a, b) === 1
+      const prefixed = long.endsWith(' ' + short) && long.split(' ').length === 2 && long.split(' ')[0].length <= 2
+      if (a === b || typo || prefixed || (short.length >= 3 && long.startsWith(short) && !long.slice(short.length).startsWith(' ')))
         out.push([cs[i], cs[j]])
     }
   return out

@@ -20,7 +20,7 @@ const fmtNum = (s: string) =>
 
 /** Words that look like names in mixed case but are usually just sentence starts. */
 const NOT_NAMES = new Set(
-  'no yes well oh o ay nay good what why so and but i ah alas come go here now then nor or yet the a an this that well note see'.split(' '),
+  'no yes well oh o ay nay good what why so and but i ah alas come go here now then nor or yet the a an this that well note see beat pause silence blackout lights music scene act'.split(' '),
 )
 
 const NAME_WORD = /^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ0-9'’\-.&]*$/
@@ -52,6 +52,8 @@ interface Heading {
 }
 
 export function parseHeading(t: string): Heading | null {
+  // A contents list ("Act Two, Scene Four (pp. 57-73)") is not a heading.
+  if (/\(pp?\.\s*\d|\.{3,}\s*\d+$/i.test(t)) return null
   const solo = t.match(/^(?:the\s+)?(prologue|epilogue|induction|interlude)\.?$/i)
   if (solo) return { label: solo[1][0].toUpperCase() + solo[1].slice(1).toLowerCase() }
   const m = t.match(/^(act|scene)\s+([a-z0-9]+)\b\.?(.*)$/i)
@@ -67,7 +69,7 @@ export function parseHeading(t: string): Heading | null {
 
 // ---------- stage directions ----------
 
-const DIRECTION_START = /^(enter|exit|exeunt|re-?enter|manet|flourish|alarums?|sennet|hautboys|they exit|lights (up|down|fade)|blackout)\b/i
+const DIRECTION_START = /^(enter|exit|exeunt|re-?enter|manet|flourish|alarums?|sennet|hautboys|they exit|lights (up|down|fade)|blackout|(a )?beat|(a )?(long )?pause|silence)\b(?![',’])/i
 const DIRECTION_WHOLE = /^(the end|curtain|blackout|interval|intermission|fade (in|out)|end of (the )?(act|scene|play)\b.*)\.?$/i
 
 export function isWholeDirection(t: string): boolean {
@@ -134,7 +136,10 @@ function candidates(t: string, prevBlank: boolean): Cand[] {
 // ---------- main ----------
 
 export function parseScript(input: string): ParseResult {
-  const raw = input.replace(/\r\n?/g, '\n').replace(/ /g, ' ').split('\n').map((l) => l.trim())
+  const rawLines = input.replace(/\r\n?/g, '\n').replace(/ /g, ' ').split('\n')
+  const raw = rawLines.map((l) => l.trim())
+  // Indented lines (hanging-indent layouts, OCR output) are wrapped speech or stage directions, never a new speaker's line start.
+  const indented = rawLines.map((l) => /^(\t| {2,})\S/.test(l))
 
   // Pass 1: count candidate speaker names per format.
   const counts = new Map<string, number>() // `${fmt}|${name}`
@@ -158,11 +163,26 @@ export function parseScript(input: string): ParseResult {
 
   const accept = (c: Cand): boolean => {
     const n = counts.get(`${c.fmt}|${c.name}`) ?? 0
-    if (c.fmt === dominant) return isAllCaps(c.name) || n >= 2 || c.fmt !== 'period'
+    if (c.fmt === dominant) {
+      // A one-off shouted line ("MINE. IT IS MINE.") isn't a new character.
+      if (c.fmt === 'period' && n === 1 && (c.name.split(' ').length >= 3 || (isAllCaps(c.rest) && /[A-Z]{2}/.test(c.rest)))) return false
+      return isAllCaps(c.name) || n >= 2 || c.fmt !== 'period'
+    }
     // Non-dominant formats: only all-caps names that are also known speakers.
     return isAllCaps(c.name) && (allNames.has(c.name.toUpperCase()) || dominant === null || n >= 2)
   }
   const order: Fmt[] = dominant ? [dominant, ...ranked.filter((f) => f !== dominant)] : ranked
+  // All-caps names that clearly speak, longest first, for the layout rules below.
+  const knownCaps = [...counts.entries()]
+    .filter(([k, n]) => k.startsWith(`${dominant}|`) && n >= 2 && isAllCaps(k.split('|')[1]))
+    .map(([k]) => k.split('|')[1])
+    .sort((a, b) => b.length - a.length)
+  const inlineFmt = dominant === 'colon' || dominant === 'period'
+  const leadingName = (t: string) => knownCaps.find((n) => t.startsWith(n + ' ') && t.length > n.length + 1)
+  const lens = raw.filter(Boolean).map((t) => t.length).sort((a, b) => a - b)
+  const fullLen = lens[Math.floor(lens.length * 0.9)] ?? 60
+  const isShort = (t: string) => t.length < fullLen * 0.78
+  const TERMINAL = /[.!?…:;—–-]["'”’)\]]*$/
 
   // Pass 2: build lines.
   const characters: Character[] = []
@@ -196,6 +216,7 @@ export function parseScript(input: string): ParseResult {
   let awaitingText = false
   let loose: string[] = [] // unattributed text, becomes a direction
   let bracket: string[] | null = null // multi-line bracketed direction
+  let dir: string[] | null = null // unbracketed stage direction spanning lines (e.g. indented italics)
 
   const push = (l: Omit<Line, 'id' | 'sceneId'>) => {
     lines.push({ id: `l${++lineSeq}`, sceneId: currentScene().id, ...l })
@@ -216,7 +237,12 @@ export function parseScript(input: string): ParseResult {
     buf = []
     notes = []
   }
+  const flushDir = () => {
+    if (dir?.length) push({ kind: 'direction', text: dir.join(' ') })
+    dir = null
+  }
   const flushAll = () => {
+    flushDir()
     flushSpeech()
     flushLoose()
   }
@@ -260,7 +286,7 @@ export function parseScript(input: string): ParseResult {
       } else newScene(title)
       return
     }
-    if (/^[[(]/.test(t) && !/[\])]/.test(t)) {
+    if (/^[[(]/.test(t) && !/[\])]/.test(t) && raw.slice(i + 1, i + 7).some((x) => /[\])]/.test(x))) {
       // Direction spanning several lines.
       flushSpeech()
       flushLoose()
@@ -298,6 +324,41 @@ export function parseScript(input: string): ParseResult {
       return
     }
     awaitingText = false
+    if (inlineFmt && !c) {
+      const name = leadingName(t)
+      const after = name ? t.slice(name.length + 1) : ''
+      const prev = raw[i - 1] ?? ''
+      const prevEnds = !prev || TERMINAL.test(prev) || !!parseHeading(prev)
+      // "DANI I'm not dressing it." is a speaker line whose full stop OCR dropped.
+      if (name && !indented[i] && !dir && /^[A-Z]/.test(after) && !/^[A-Z]{2,}\b/.test(after) && prevEnds) {
+        flushAll()
+        speaker = charId(name)
+        const ex = extractInline(after)
+        notes.push(...ex.notes)
+        if (ex.text) buf.push(ex.text)
+        return
+      }
+      if (dir) {
+        // Keep going while the direction is indented or mid-sentence.
+        if (indented[i] || !TERMINAL.test(dir[dir.length - 1])) {
+          dir.push(t)
+          return
+        }
+        flushDir()
+      }
+      // "HELEN looks to LUKE." A name then a lowercase verb is a stage direction.
+      const nameLed = !!name && /^[a-z]/.test(after) && prevEnds
+      // An indented line that starts a new sentence after a finished line is a direction in hanging-indent layouts.
+      // A short previous line means this one didn't wrap; verse (short first line) keeps its indented lines.
+      const verse = buf.length >= 2 && isShort(buf[0])
+      const indentLed = indented[i] && /^[A-Z"“'‘(]/.test(t) && prevEnds && isShort(prev) && !verse && (buf.length > 0 || loose.length > 0)
+      if (nameLed || indentLed) {
+        flushSpeech()
+        flushLoose()
+        dir = [t]
+        return
+      }
+    }
     if (speaker) {
       const ex = extractInline(t)
       notes.push(...ex.notes)
